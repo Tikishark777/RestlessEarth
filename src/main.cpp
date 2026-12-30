@@ -1,5 +1,5 @@
 /*
- * Restless Earth v0.11.0 - a live earthquake clock on two round screens.
+ * Restless Earth v1.0.0 - a live earthquake clock on two round screens.
  * John Christensen (@Tikishark777). MIT License.
  * Pin layout follows GulfCoastMaker's SkyOrb.
  * Data: USGS Earthquake Hazards Program, Open-Meteo (time zone), OpenStreetMap place search.
@@ -21,8 +21,8 @@
 #include "views.h"
 #include "web_ui.h"
 
-static const char VERSION[] = "0.11.0";
-static const char AGENT[] = "RestlessEarth/0.11.0 (+https://github.com/Tikishark777/RestlessEarth)";
+static const char VERSION[] = "1.0.0";
+static const char AGENT[] = "RestlessEarth/1.0.0 (+https://github.com/Tikishark777/RestlessEarth)";
 
 struct Settings {
   String site = "Seattle, WA", ssid, password;

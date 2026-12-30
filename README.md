@@ -1,6 +1,6 @@
 # Restless Earth
 
-A live earthquake clock for an ESP32 with two round displays. **Test version 0.11.0.**
+A live earthquake clock for an ESP32 with two round displays. **Version 1.0.0.**
 
 **[Install it from your browser](https://tikishark777.github.io/RestlessEarth/)** in Chrome or Edge on a computer.
 
