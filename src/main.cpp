@@ -1,5 +1,5 @@
 /*
- * Restless Earth v0.9.3 - a live earthquake clock on two round screens.
+ * Restless Earth v0.9.4 - a live earthquake clock on two round screens.
  * John Christensen (@Tikishark777). MIT License.
  * Pin layout follows GulfCoastMaker's SkyOrb.
  * Data: USGS Earthquake Hazards Program, Open-Meteo (time zone), OpenStreetMap place search.
@@ -21,8 +21,8 @@
 #include "views.h"
 #include "web_ui.h"
 
-static const char VERSION[] = "0.9.3";
-static const char AGENT[] = "RestlessEarth/0.9.3 (+https://github.com/Tikishark777/RestlessEarth)";
+static const char VERSION[] = "0.9.4";
+static const char AGENT[] = "RestlessEarth/0.9.4 (+https://github.com/Tikishark777/RestlessEarth)";
 
 struct Settings {
   String site = "Seattle, WA", ssid, password;
@@ -216,6 +216,49 @@ static void loadPrefs() {
 }
 
 // ==== Downloads (network task only) ====
+// While someone is using the settings page, the earthquake downloads wait.
+static volatile uint32_t pageUsedAt = 0;
+static void pageUsed() { pageUsedAt = millis() | 1; }
+static bool pageBusy() { return pageUsedAt && millis() - pageUsedAt < 30000UL; }
+// Reads a download while letting the rest of the chip run, and gives up if the
+// connection closes, goes silent, takes too long or the settings page needs it.
+struct Patient {
+  WiFiClientSecure &c;
+  uint32_t began = millis(), taken = 0;
+  int held = -1;
+  explicit Patient(WiFiClientSecure &client) : c(client) {}
+  int next() {
+    for (const uint32_t since = millis();;) {
+      if (pageBusy() || millis() - began > 60000UL) return -1;
+      if (c.available() > 0) {
+        if (!(++taken & 511)) delay(1);
+        return c.read();
+      }
+      if (!c.connected() || millis() - since > 10000UL) return -1;
+      delay(2);
+    }
+  }
+  int peek() { if (held < 0) held = next(); return held; }
+  int read() { const int x = peek(); held = -1; return x; }
+  size_t readBytes(char *out, size_t n) {
+    size_t k = 0;
+    while (k < n) {
+      const int x = read();
+      if (x < 0) break;
+      out[k++] = x;
+    }
+    return k;
+  }
+  bool find(const char *word) {
+    size_t i = 0;
+    while (word[i]) {
+      const int x = read();
+      if (x < 0) return false;
+      i = x == word[i] ? i + 1 : x == word[0] ? 1 : 0;
+    }
+    return true;
+  }
+};
 struct Turn {
   Turn() { xSemaphoreTake(downloading, portMAX_DELAY); }
   ~Turn() { xSemaphoreGive(downloading); }
@@ -241,7 +284,7 @@ static bool getJson(const String &url, JsonDocument &doc, JsonDocument *filter =
   return ok;
 }
 // The next character that is not white space, or -1 if the download stalls.
-static int nextChar(Stream &in) {
+static int nextChar(Patient &in) {
   char c;
   do {
     if (in.readBytes(&c, 1) != 1) return -1;
@@ -271,8 +314,7 @@ static bool fetchFeed(const String &url, Feed &feed, int room, char *note = null
   bool complete = false;
   feed = Feed();
   if (code == 200) {
-    Stream &in = http.getStream();
-    in.setTimeout(12000);  // in milliseconds; ride out pauses on slow Wi-Fi
+    Patient in(client);
     JsonDocument filter, doc;
     filter["properties"]["mag"] = true;
     filter["properties"]["place"] = true;
@@ -283,8 +325,6 @@ static bool fetchFeed(const String &url, Feed &feed, int room, char *note = null
     if (in.find("\"features\":") && nextChar(in) == '[') {
       for (;;) {
         // An empty list closes at once.
-        uint32_t since = millis();
-        while (!in.available() && millis() - since < 12000UL) delay(2);
         if (in.peek() == ']') { complete = true; break; }
         if (deserializeJson(doc, in, DeserializationOption::Filter(filter))) break;
         JsonObject p = doc["properties"];
@@ -378,10 +418,10 @@ static void networkTask(void *) {
       fetchWanted = false;
       worldNext = nearNext = zoneNext = millis();
     }
-    if (time(nullptr) > 1700000000 && WiFi.status() == WL_CONNECTED) {
+    if (time(nullptr) > 1700000000 && WiFi.status() == WL_CONNECTED && !pageBusy()) {
       if ((int32_t)(millis() - zoneNext) >= 0) zoneNext = millis() + (fetchZone() ? 360UL : 5UL) * 60000UL;
-      if ((int32_t)(millis() - worldNext) >= 0) worldNext = millis() + (fetchWorld() ? 5UL : 2UL) * 60000UL;
-      if ((int32_t)(millis() - nearNext) >= 0) nearNext = millis() + (fetchNear() ? 5UL : 2UL) * 60000UL;
+      if ((int32_t)(millis() - worldNext) >= 0) worldNext = millis() + (fetchWorld() ? 300000UL : pageBusy() ? 5000UL : 120000UL);
+      if ((int32_t)(millis() - nearNext) >= 0) nearNext = millis() + (fetchNear() ? 300000UL : pageBusy() ? 5000UL : 120000UL);
     }
     vTaskDelay(pdMS_TO_TICKS(500));
   }
@@ -607,14 +647,14 @@ static void savePassword() {
   done(next.length() ? "Password saved. Sign in with the name quake." : "Password removed.");
 }
 static void initWeb() {
-  server.on("/", HTTP_GET, []() { if (signedIn()) server.send_P(200, "text/html; charset=utf-8", WEB_UI); });
-  server.on("/setup", HTTP_GET, []() { if (signedIn()) server.send_P(200, "text/html; charset=utf-8", WEB_UI); });
+  server.on("/", HTTP_GET, []() { pageUsed(); if (signedIn()) server.send_P(200, "text/html; charset=utf-8", WEB_UI); });
+  server.on("/setup", HTTP_GET, []() { pageUsed(); if (signedIn()) server.send_P(200, "text/html; charset=utf-8", WEB_UI); });
   server.on("/api/state", HTTP_GET, []() { if (signedIn()) sendState(); });
-  server.on("/api/search", HTTP_GET, []() { if (signedIn()) searchPlaces(); });
-  server.on("/api/wifi/scan", HTTP_GET, []() { if (signedIn()) scanNetworks(); });
-  server.on("/api/settings", HTTP_POST, []() { if (ownPage()) saveSettings(); });
-  server.on("/api/wifi", HTTP_POST, []() { if (ownPage()) saveWifi(); });
-  server.on("/api/password", HTTP_POST, []() { if (ownPage()) savePassword(); });
+  server.on("/api/search", HTTP_GET, []() { pageUsed(); if (signedIn()) searchPlaces(); });
+  server.on("/api/wifi/scan", HTTP_GET, []() { pageUsed(); if (signedIn()) scanNetworks(); });
+  server.on("/api/settings", HTTP_POST, []() { pageUsed(); if (ownPage()) saveSettings(); });
+  server.on("/api/wifi", HTTP_POST, []() { pageUsed(); if (ownPage()) saveWifi(); });
+  server.on("/api/password", HTTP_POST, []() { pageUsed(); if (ownPage()) savePassword(); });
   server.onNotFound([]() {
     if (apMode && server.client().localIP() == WiFi.softAPIP()) {
       server.sendHeader("Location", "http://192.168.4.1/", true);

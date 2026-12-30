@@ -95,6 +95,17 @@ async function api(url,body){
   if(!r.ok||d.error)throw Error(d.error||'Error '+r.status);
   return d;
 }
+// Your phone or computer looks the address up itself, which is quicker than asking the clock.
+// The clock does it only if that fails.
+async function findPlaces(q){
+  const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),8000);
+  try{
+    const r=await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&q='+encodeURIComponent(q),{signal:stop.signal});
+    if(r.ok)return await r.json();
+  }catch(e){}
+  finally{clearTimeout(timer)}
+  return api('/api/search?q='+encodeURIComponent(q));
+}
 function tab(name){
   document.querySelectorAll('[data-panel]').forEach(p=>p.hidden=p.dataset.panel!==name);
   document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===name));
@@ -145,7 +156,7 @@ $('searchBtn').addEventListener('click',async()=>{
   if(q.length<3){box.textContent='Type at least three letters.';return}
   $('searchBtn').disabled=true;box.textContent='Searching…';
   try{
-    const list=await api('/api/search?q='+encodeURIComponent(q));box.replaceChildren();
+    const list=await findPlaces(q);box.replaceChildren();
     if(!list.length)box.textContent='Nothing found. Try a nearby town.';
     list.forEach(p=>{const b=document.createElement('button');b.type='button';b.className='result';b.textContent=p.display_name;
       b.addEventListener('click',()=>{const a=p.address||{},town=a.city||a.town||a.village||a.hamlet||a.suburb||a.county;$('siteName').value=(town?[town,a.state||a.country].filter(Boolean).join(', '):p.display_name.split(',').slice(0,2).join(',')).slice(0,64);$('lat').value=Number(p.lat).toFixed(5);$('lon').value=Number(p.lon).toFixed(5);dirty=true;say('saveMsg','Press Save to use this place');box.replaceChildren()});
