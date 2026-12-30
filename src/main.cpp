@@ -1,5 +1,5 @@
 /*
- * Restless Earth v0.10.0 - a live earthquake clock on two round screens.
+ * Restless Earth v0.11.0 - a live earthquake clock on two round screens.
  * John Christensen (@Tikishark777). MIT License.
  * Pin layout follows GulfCoastMaker's SkyOrb.
  * Data: USGS Earthquake Hazards Program, Open-Meteo (time zone), OpenStreetMap place search.
@@ -21,8 +21,8 @@
 #include "views.h"
 #include "web_ui.h"
 
-static const char VERSION[] = "0.10.0";
-static const char AGENT[] = "RestlessEarth/0.10.0 (+https://github.com/Tikishark777/RestlessEarth)";
+static const char VERSION[] = "0.11.0";
+static const char AGENT[] = "RestlessEarth/0.11.0 (+https://github.com/Tikishark777/RestlessEarth)";
 
 struct Settings {
   String site = "Seattle, WA", ssid, password;
@@ -203,6 +203,10 @@ static void loadPrefs() {
     s.rotation |= 1 << VIEW_WEATHER;
     prefs.putBool("weather", true);
   }
+  if (!prefs.isKey("cutaway")) {
+    s.rotation |= (1 << VIEW_ACTIVITY) | (1 << VIEW_SECTION);
+    prefs.putBool("cutaway", true);
+  }
   s.rotateSeconds = constrain(prefs.getInt("period", 20), 10, 60);
   s.theme = constrain(prefs.getInt("theme", 0), 0, THEME_COUNT - 1);
   s.leftMode = constrain(prefs.getInt("left", 0), 0, 1); s.scheme = constrain(prefs.getInt("scheme", 0), 0, 2);
@@ -359,6 +363,15 @@ static bool fetchFeed(const String &url, Feed &feed, int room, char *note = null
           strlcpy(q.place, p["place"] | "Unnamed location", sizeof(q.place));
           feed.week++;
           if (now - (time_t)q.time < 86400) feed.day++;
+          const long age = max(0L, (long)(now - (time_t)q.time));
+          if (age < 86400L) {
+            const int i = 11 - age / 7200;
+            feed.hours[i]++; feed.hoursMax[i] = max(feed.hoursMax[i], q.mag);
+          }
+          if (age < 7 * 86400L) {
+            const int i = 6 - age / 86400;
+            feed.days[i]++; feed.daysMax[i] = max(feed.daysMax[i], q.mag);
+          }
           if (feed.strongest.time == 0 || q.mag > feed.strongest.mag) feed.strongest = q;
           if (feed.count < room) staging[feed.count++] = q;  // newest come first
         }

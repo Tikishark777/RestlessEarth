@@ -267,6 +267,7 @@ static void waveFacts(Adafruit_GFX &t, const Frame &f) {
   center(t, "rough travel times", 208, nullptr, MUTED);
 }
 #include "views_weather.h"
+#include "views_more.h"
 static const Quake *strongestQuake(const Frame &f) {
   return haveWorld(f) && f.world->strongest.time ? &f.world->strongest : nullptr;
 }
@@ -284,6 +285,8 @@ static void drawRight(Adafruit_GFX &t, int view, const Frame &f) {
   else if (view == VIEW_WEATHER) drawWeather(t, f);
   else if (!haveWorld(f)) waiting(t, "LISTENING", f.note);
   else if (view == VIEW_DRUM) drawDrum(t, f);
+  else if (view == VIEW_ACTIVITY) drawActivity(t, f);
+  else if (view == VIEW_SECTION) drawSection(t, f);
   else if (view == VIEW_DAY) drawDay(t, f);
   else if (view == VIEW_DEPTH) drawDepth(t, f);
   else if (view == VIEW_WAVES) drawWaves(t, f);
@@ -301,6 +304,8 @@ static void drawLeft(Adafruit_GFX &t, int view, const Frame &f) {
   else if (view == VIEW_NEARBY) nearbyFacts(t, f);
   else if (view == VIEW_PLATES) plateFacts(t, f);
   else if (view == VIEW_DRUM) drumFacts(t, f);
+  else if (view == VIEW_ACTIVITY) weekActivity(t, f);
+  else if (view == VIEW_SECTION) quakeCard(t, f.worldList[0], f, "LATEST QUAKE");
   else if (view == VIEW_DAY) dayFacts(t, f);
   else if (view == VIEW_DEPTH) depthFacts(t, f);
   else if (view == VIEW_WAVES) waveFacts(t, f);

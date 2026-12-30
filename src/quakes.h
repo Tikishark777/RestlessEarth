@@ -24,6 +24,9 @@ struct Quake {
 };
 
 struct Feed {
+  // Counts for the activity bars, oldest first, and the largest quake in each.
+  uint16_t hours[12] = {}, days[7] = {};  // two-hour and one-day steps
+  float hoursMax[12] = {}, daysMax[7] = {};
   uint32_t fetched = 0;
   int count = 0;       // records kept, newest first
   int week = 0;        // world feed: events in the past week
