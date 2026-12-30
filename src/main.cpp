@@ -1,5 +1,5 @@
 /*
- * Restless Earth v0.9.2 - a live earthquake clock on two round screens.
+ * Restless Earth v0.9.3 - a live earthquake clock on two round screens.
  * John Christensen (@Tikishark777). MIT License.
  * Pin layout follows GulfCoastMaker's SkyOrb.
  * Data: USGS Earthquake Hazards Program, Open-Meteo (time zone), OpenStreetMap place search.
@@ -21,8 +21,8 @@
 #include "views.h"
 #include "web_ui.h"
 
-static const char VERSION[] = "0.9.2";
-static const char AGENT[] = "RestlessEarth/0.9.2 (+https://github.com/Tikishark777/RestlessEarth)";
+static const char VERSION[] = "0.9.3";
+static const char AGENT[] = "RestlessEarth/0.9.3 (+https://github.com/Tikishark777/RestlessEarth)";
 
 struct Settings {
   String site = "Seattle, WA", ssid, password;
@@ -230,7 +230,7 @@ static bool getJson(const String &url, JsonDocument &doc, JsonDocument *filter =
   http.setTimeout(12000);
   http.useHTTP10(true);  // lets the JSON be read straight from the connection
   if (!http.begin(client, url)) return false;
-  http.addHeader("User-Agent", AGENT);
+  http.setUserAgent(AGENT);
   const int code = http.GET();
   bool ok = false;
   if (code == 200)
@@ -249,8 +249,10 @@ static int nextChar(Stream &in) {
   return c;
 }
 static Quake staging[WORLD_MAX];
+// What happened to the last worldwide download, shown while there is nothing else to show.
+static char worldNote[40] = "first download on its way";
 // Reads a USGS list one quake at a time, so that memory use stays small.
-static bool fetchFeed(const String &url, Feed &feed, int room) {
+static bool fetchFeed(const String &url, Feed &feed, int room, char *note = nullptr) {
   if (WiFi.status() != WL_CONNECTED) return false;
   Turn turn;
   WiFiClientSecure client;
@@ -260,12 +262,17 @@ static bool fetchFeed(const String &url, Feed &feed, int room) {
   http.setTimeout(12000);
   http.useHTTP10(true);
   if (!http.begin(client, url)) return false;
-  http.addHeader("User-Agent", AGENT);
+  http.setUserAgent(AGENT);
+  // Without this the list may arrive compressed, which cannot be read here.
+  http.addHeader("Accept-Encoding", "identity");
+  static const char *WANTED[] = {"Content-Encoding"};
+  http.collectHeaders(WANTED, 1);
   const int code = http.GET();
   bool complete = false;
   feed = Feed();
   if (code == 200) {
     Stream &in = http.getStream();
+    in.setTimeout(12000);  // in milliseconds; ride out pauses on slow Wi-Fi
     JsonDocument filter, doc;
     filter["properties"]["mag"] = true;
     filter["properties"]["place"] = true;
@@ -300,7 +307,14 @@ static bool fetchFeed(const String &url, Feed &feed, int room) {
       }
     }
   }
+  const bool squeezed = http.header("Content-Encoding").indexOf("zip") >= 0;
   http.end();
+  if (note && !complete) {
+    if (code < 0) snprintf(note, sizeof(worldNote), "no connection (%d)", code);
+    else if (code != 200) snprintf(note, sizeof(worldNote), "USGS answered %d", code);
+    else if (squeezed) snprintf(note, sizeof(worldNote), "list came compressed");
+    else snprintf(note, sizeof(worldNote), "list cut off after %d", feed.week);
+  }
   Serial.printf("[USGS] %d %s, %d quakes\n", code, complete ? "ok" : "failed", feed.week);
   if (complete) feed.fetched = time(nullptr);
   return complete;
@@ -316,7 +330,7 @@ static bool fetchWorld() {
   const Settings s = snapshot();
   Feed feed;
   if (!fetchFeed(String("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/") + (s.minMag ? "4.5" : "2.5") + "_week.geojson",
-                 feed, WORLD_MAX))
+                 feed, WORLD_MAX, worldNote))
     return false;
   if (s.minMag == snapshot().minMag) publish(feed, worldFeed, worldList);
   return true;
@@ -687,6 +701,7 @@ static void updateScreens() {
   const bool motion = s.motion && theme != THEME_PAPER;
   f.look.clock24 = s.clock24; f.look.motion = motion; f.look.miles = s.units == 0;
   f.now = now; f.ms = motion ? (ms ? ms : 1) : 0; f.lat = s.lat; f.lon = s.lon;
+  f.note = worldNote;
   f.nearKm = s.nearKm; f.minMag = s.minMag ? 4.5f : 2.5f;
   f.world = &worldFeed; f.near = &nearFeed; f.worldList = worldList; f.nearList = nearList;
   const int view = activeView(s);

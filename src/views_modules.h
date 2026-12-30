@@ -276,7 +276,7 @@ static void drawRight(Adafruit_GFX &t, int view, const Frame &f) {
   if (view == VIEW_GLOBE) drawGlobe(t, f);
   else if (view == VIEW_NEARBY) drawNearby(t, f);
   else if (view == VIEW_PLATES) drawPlates(t, f);
-  else if (!haveWorld(f)) waiting(t, "LISTENING");
+  else if (!haveWorld(f)) waiting(t, "LISTENING", f.note);
   else if (view == VIEW_DRUM) drawDrum(t, f);
   else if (view == VIEW_DAY) drawDay(t, f);
   else if (view == VIEW_DEPTH) drawDepth(t, f);

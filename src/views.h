@@ -46,6 +46,7 @@ struct Frame {
   bool alert = false;
   Quake alertQuake;
   char address[24] = "";
+  const char *note = "";
 };
 
 static constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
@@ -249,10 +250,11 @@ static void quakeDot(Adafruit_GFX &t, int x, int y, const Quake &q, const Frame 
   t.drawCircle(x, y, r, SKY);
   if (f.ms && f.now - (time_t)q.time < 3600) t.drawCircle(x, y, r + 2 + (f.ms / 250) % 6, magColor(q.mag));
 }
-static void waiting(Adafruit_GFX &t, const char *what) {
+static void waiting(Adafruit_GFX &t, const char *what, const char *note) {
   rim(t);
   center(t, what, 118, &FreeSansBold9pt7b, ACCENT);
   center(t, "waiting for USGS data", 142, nullptr, MUTED);
+  center(t, note, 160, nullptr, INK);
 }
 static bool haveWorld(const Frame &f) { return f.world && f.world->fetched && f.world->count; }
 
