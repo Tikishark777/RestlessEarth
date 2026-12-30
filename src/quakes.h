@@ -7,6 +7,15 @@
 
 static constexpr int WORLD_MAX = 150, NEAR_MAX = 60;
 
+// Weather from Open-Meteo, kept in Celsius and km/h.
+struct Weather {
+  bool ready = false;
+  float temp = 0, feels = 0, wind = 0, windFrom = 0;
+  int humidity = 0, code = 0;
+  bool day = true;
+  struct Day { int code = 0, rain = 0, weekday = 0; float high = 0, low = 0; } days[4];
+};
+
 struct Quake {
   float lat = 0, lon = 0, mag = -9, depth = 0;
   uint32_t time = 0;

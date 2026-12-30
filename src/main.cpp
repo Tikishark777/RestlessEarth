@@ -1,5 +1,5 @@
 /*
- * Restless Earth v0.9.4 - a live earthquake clock on two round screens.
+ * Restless Earth v0.10.0 - a live earthquake clock on two round screens.
  * John Christensen (@Tikishark777). MIT License.
  * Pin layout follows GulfCoastMaker's SkyOrb.
  * Data: USGS Earthquake Hazards Program, Open-Meteo (time zone), OpenStreetMap place search.
@@ -21,8 +21,8 @@
 #include "views.h"
 #include "web_ui.h"
 
-static const char VERSION[] = "0.9.4";
-static const char AGENT[] = "RestlessEarth/0.9.4 (+https://github.com/Tikishark777/RestlessEarth)";
+static const char VERSION[] = "0.10.0";
+static const char AGENT[] = "RestlessEarth/0.10.0 (+https://github.com/Tikishark777/RestlessEarth)";
 
 struct Settings {
   String site = "Seattle, WA", ssid, password;
@@ -199,6 +199,10 @@ static void loadPrefs() {
   s.lat = prefs.getDouble("lat", s.lat); s.lon = prefs.getDouble("lon", s.lon);
   s.view = constrain(prefs.getInt("view", s.view), 0, VIEW_END - 1);
   s.rotation = prefs.getInt("rotation", s.rotation) & ALL_VIEWS;
+  if (!prefs.isKey("weather")) {  // join the new screen to a rotation saved before it existed
+    s.rotation |= 1 << VIEW_WEATHER;
+    prefs.putBool("weather", true);
+  }
   s.rotateSeconds = constrain(prefs.getInt("period", 20), 10, 60);
   s.theme = constrain(prefs.getInt("theme", 0), 0, THEME_COUNT - 1);
   s.leftMode = constrain(prefs.getInt("left", 0), 0, 1); s.scheme = constrain(prefs.getInt("scheme", 0), 0, 2);
@@ -227,7 +231,21 @@ struct Patient {
   uint32_t began = millis(), taken = 0;
   int held = -1;
   explicit Patient(WiFiClientSecure &client) : c(client) {}
+  bool chunked = false;  // some servers send the list in numbered pieces
+  long left = 0;
   int next() {
+    if (!chunked) return raw();
+    while (left == 0) {
+      int x = raw(), digits = 0;
+      while (x == '\r' || x == '\n') x = raw();
+      for (; x >= 0 && isxdigit(x); x = raw(), digits++) left = left * 16 + (isdigit(x) ? x - '0' : (x | 32) - 'a' + 10);
+      while (x >= 0 && x != '\n') x = raw();
+      if (x < 0 || !digits || !left) return -1;
+    }
+    left--;
+    return raw();
+  }
+  int raw() {
     for (const uint32_t since = millis();;) {
       if (pageBusy() || millis() - began > 60000UL) return -1;
       if (c.available() > 0) {
@@ -259,6 +277,7 @@ struct Patient {
     return true;
   }
 };
+static Weather weatherNow;
 struct Turn {
   Turn() { xSemaphoreTake(downloading, portMAX_DELAY); }
   ~Turn() { xSemaphoreGive(downloading); }
@@ -294,6 +313,7 @@ static int nextChar(Patient &in) {
 static Quake staging[WORLD_MAX];
 // What happened to the last worldwide download, shown while there is nothing else to show.
 static char worldNote[40] = "first download on its way";
+static char nearNote[40] = "first download on its way";
 // Reads a USGS list one quake at a time, so that memory use stays small.
 static bool fetchFeed(const String &url, Feed &feed, int room, char *note = nullptr) {
   if (WiFi.status() != WL_CONNECTED) return false;
@@ -308,13 +328,14 @@ static bool fetchFeed(const String &url, Feed &feed, int room, char *note = null
   http.setUserAgent(AGENT);
   // Without this the list may arrive compressed, which cannot be read here.
   http.addHeader("Accept-Encoding", "identity");
-  static const char *WANTED[] = {"Content-Encoding"};
-  http.collectHeaders(WANTED, 1);
+  static const char *WANTED[] = {"Content-Encoding", "Transfer-Encoding"};
+  http.collectHeaders(WANTED, 2);
   const int code = http.GET();
   bool complete = false;
   feed = Feed();
   if (code == 200) {
     Patient in(client);
+    in.chunked = http.header("Transfer-Encoding").indexOf("chunked") >= 0;
     JsonDocument filter, doc;
     filter["properties"]["mag"] = true;
     filter["properties"]["place"] = true;
@@ -386,21 +407,51 @@ static bool fetchNear() {
                      "&latitude=" + String(s.lat, 4) + "&longitude=" + String(s.lon, 4) +
                      "&maxradiuskm=" + String(s.nearKm) + "&starttime=" + day;
   Feed feed;
-  if (!fetchFeed(url, feed, NEAR_MAX)) return false;
+  if (!fetchFeed(url, feed, NEAR_MAX, nearNote)) return false;
   const Settings after = snapshot();
   if (s.lat == after.lat && s.lon == after.lon && s.nearKm == after.nearKm) publish(feed, nearFeed, nearList);
   return true;
 }
-// Only for the local time zone.
+// The weather, which also tells the clock its time zone.
 static bool fetchZone() {
   const Settings s = snapshot();
   JsonDocument doc;
   if (!getJson("https://api.open-meteo.com/v1/forecast?latitude=" + String(s.lat, 4) + "&longitude=" + String(s.lon, 4) +
-                   "&current=temperature_2m&timezone=auto", doc))
+                   "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,is_day"
+                   "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+                   "&forecast_days=4&timezone=auto", doc))
     return false;
   const String zone = doc["timezone"] | "";
   const int offset = doc["utc_offset_seconds"] | 0;
   if (!zone.length()) return false;
+  JsonObject now_ = doc["current"], daily = doc["daily"];
+  if (!now_["temperature_2m"].isNull() && daily["time"].size() >= 4) {
+    Weather w;
+    w.ready = true;
+    w.temp = now_["temperature_2m"] | 0.0f; w.feels = now_["apparent_temperature"] | w.temp;
+    w.humidity = now_["relative_humidity_2m"] | 0; w.code = now_["weather_code"] | 0;
+    w.wind = now_["wind_speed_10m"] | 0.0f; w.windFrom = now_["wind_direction_10m"] | 0.0f;
+    w.day = (now_["is_day"] | 1) == 1;
+    for (int i = 0; i < 4; i++) {
+      Weather::Day &d = w.days[i];
+      d.code = daily["weather_code"][i] | 0;
+      d.high = daily["temperature_2m_max"][i] | 0.0f; d.low = daily["temperature_2m_min"][i] | 0.0f;
+      d.rain = daily["precipitation_probability_max"][i] | 0;
+      int year = 2000, month = 1, date = 1;
+      sscanf(daily["time"][i] | "", "%d-%d-%d", &year, &month, &date);
+      struct tm t = {};
+      t.tm_year = year - 1900; t.tm_mon = month - 1; t.tm_mday = date; t.tm_hour = 12;
+      mktime(&t);
+      d.weekday = t.tm_wday;
+    }
+    const Settings after = snapshot();
+    if (s.lat == after.lat && s.lon == after.lon) {
+      xSemaphoreTake(dataGuard, portMAX_DELAY);
+      weatherNow = w;
+      xSemaphoreGive(dataGuard);
+      redraw = true;
+    }
+  }
   xSemaphoreTake(guard, portMAX_DELAY);
   if (s.lat == settings.lat && s.lon == settings.lon && (zone != zoneName || offset != zoneOffset)) {
     zoneName = zone;
@@ -419,7 +470,7 @@ static void networkTask(void *) {
       worldNext = nearNext = zoneNext = millis();
     }
     if (time(nullptr) > 1700000000 && WiFi.status() == WL_CONNECTED && !pageBusy()) {
-      if ((int32_t)(millis() - zoneNext) >= 0) zoneNext = millis() + (fetchZone() ? 360UL : 5UL) * 60000UL;
+      if ((int32_t)(millis() - zoneNext) >= 0) zoneNext = millis() + (fetchZone() ? 15UL : 5UL) * 60000UL;
       if ((int32_t)(millis() - worldNext) >= 0) worldNext = millis() + (fetchWorld() ? 300000UL : pageBusy() ? 5000UL : 120000UL);
       if ((int32_t)(millis() - nearNext) >= 0) nearNext = millis() + (fetchNear() ? 300000UL : pageBusy() ? 5000UL : 120000UL);
     }
@@ -574,6 +625,7 @@ static void saveSettings() {
   xSemaphoreGive(guard);
   xSemaphoreTake(dataGuard, portMAX_DELAY);
   if (newNear) nearFeed = Feed();
+  if (moved) weatherNow = Weather();
   if (newWorld) worldFeed = Feed();
   xSemaphoreGive(dataGuard);
   savePrefs();
@@ -741,7 +793,7 @@ static void updateScreens() {
   const bool motion = s.motion && theme != THEME_PAPER;
   f.look.clock24 = s.clock24; f.look.motion = motion; f.look.miles = s.units == 0;
   f.now = now; f.ms = motion ? (ms ? ms : 1) : 0; f.lat = s.lat; f.lon = s.lon;
-  f.note = worldNote;
+  f.note = worldNote; f.nearNote = nearNote; f.weather = &weatherNow;
   f.nearKm = s.nearKm; f.minMag = s.minMag ? 4.5f : 2.5f;
   f.world = &worldFeed; f.near = &nearFeed; f.worldList = worldList; f.nearList = nearList;
   const int view = activeView(s);

@@ -38,7 +38,11 @@ static void drawNearby(Adafruit_GFX &t, const Frame &f) {
 static void nearbyFacts(Adafruit_GFX &t, const Frame &f) {
   rim(t);
   center(t, "NEAR YOU", 33, nullptr, MUTED);
-  if (!f.near || !f.near->fetched) { center(t, "loading...", 124, fontSmall(), INK); return; }
+  if (!f.near || !f.near->fetched) {
+    center(t, "loading...", 124, fontSmall(), INK);
+    center(t, f.nearNote, 150, nullptr, MUTED);
+    return;
+  }
   char a[32], b[40];
   snprintf(a, sizeof(a), "%d", f.near->week);
   center(t, a, 82, fontBig(), ACCENT);
@@ -262,6 +266,7 @@ static void waveFacts(Adafruit_GFX &t, const Frame &f) {
   }
   center(t, "rough travel times", 208, nullptr, MUTED);
 }
+#include "views_weather.h"
 static const Quake *strongestQuake(const Frame &f) {
   return haveWorld(f) && f.world->strongest.time ? &f.world->strongest : nullptr;
 }
@@ -276,6 +281,7 @@ static void drawRight(Adafruit_GFX &t, int view, const Frame &f) {
   if (view == VIEW_GLOBE) drawGlobe(t, f);
   else if (view == VIEW_NEARBY) drawNearby(t, f);
   else if (view == VIEW_PLATES) drawPlates(t, f);
+  else if (view == VIEW_WEATHER) drawWeather(t, f);
   else if (!haveWorld(f)) waiting(t, "LISTENING", f.note);
   else if (view == VIEW_DRUM) drawDrum(t, f);
   else if (view == VIEW_DAY) drawDay(t, f);
@@ -286,6 +292,7 @@ static void drawRight(Adafruit_GFX &t, int view, const Frame &f) {
 }
 static void drawLeft(Adafruit_GFX &t, int view, const Frame &f) {
   if (f.alert) quakeFacts(t, f.alertQuake, f, "WHERE");
+  else if (view == VIEW_WEATHER) weatherFacts(t, f);
   else if (view == VIEW_GLOBE || !haveWorld(f)) {
     if (view == VIEW_NEARBY) nearbyFacts(t, f);
     else if (view == VIEW_PLATES) plateFacts(t, f);

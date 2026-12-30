@@ -1,6 +1,6 @@
 # Restless Earth
 
-A live earthquake clock for an ESP32 with two round displays. **Test version 0.9.4.**
+A live earthquake clock for an ESP32 with two round displays. **Test version 0.10.0.**
 
 **[Install it from your browser](https://tikishark777.github.io/RestlessEarth/)** in Chrome or Edge on a computer.
 
@@ -19,6 +19,7 @@ A live earthquake clock for an ESP32 with two round displays. **Test version 0.9
 | Depth | The week's quakes from the surface to 700 km |
 | Plate edges | Your nearest plate boundary |
 | Wave replay | The latest quake's waves, with rough travel times |
+| Weather | Now and the next three days, from [Open-Meteo](https://open-meteo.com). Fahrenheit with miles, Celsius with kilometers |
 
 A new nearby quake, or one of magnitude 6.5 and up anywhere, takes over both screens for a minute. You set the nearby magnitude and distance.
 

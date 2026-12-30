@@ -1,6 +1,6 @@
 {
   "name": "Restless Earth - Live Earthquake Clock",
-  "version": "0.9.4",
+  "version": "0.10.0",
   "new_install_prompt_erase": true,
   "builds": [
     {
