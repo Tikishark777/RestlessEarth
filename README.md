@@ -60,12 +60,16 @@ Forgotten a page password? Hold the BOOT button for five seconds. The sign-in na
 
 ## The case (optional)
 
-The TikiShark clock case is my own design, [free on MakerWorld](https://makerworld.com/en/models/3955491-esp32-dual-display-desk-clock-swappable-faceplate). There is no Restless Earth faceplate yet; the other plates fit.
+The TikiShark clock case is my own design, [free on MakerWorld](https://makerworld.com/en/models/3955491-esp32-dual-display-desk-clock-swappable-faceplate). Its faceplates are interchangeable, so any of them works with this clock.
 
 ## Good to know
 
 - Small quakes are recorded much more completely in the United States than in many other places.
 - Wave travel times and the distance to a plate edge are approximate.
+
+## More TikiShark clocks
+
+See [github.com/Tikishark777](https://github.com/Tikishark777) for my clocks, with many more to come.
 
 ## Credits
 
